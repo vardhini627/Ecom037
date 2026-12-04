@@ -1,5 +1,6 @@
 from flask import Flask,request,url_for,jsonify,session,make_response,redirect
 from flask_cors import CORS
+from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_session import Session
 from werkzeug.utils import secure_filename
 from cmail import send_mail
@@ -8,7 +9,6 @@ from stoken import endata,dndata
 from datetime import datetime,timedelta
 from flask_bcrypt import Bcrypt
 import re
-import os 
 import razorpay
 from io import BytesIO
 from reportlab.platypus import HRFlowable,SimpleDocTemplate, Paragraph, Spacer
@@ -16,23 +16,28 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib import colors
 from reportlab.platypus import Table, TableStyle
 from reportlab.lib.pagesizes import A4
-client = razorpay.Client(auth=("rzp_test_U5V0xvSdGjYHFx", "yV7wloXloyl9g7xtmXcIoLKG"))
+client = razorpay.Client(auth=("rzp_test_U576tXlmdvMcg8", "1iqpfZ0UU9y5aWSPfG5OZQLx"))
+import os
 from mysql.connector import (connection)
 BASE_DIR=os.path.dirname(os.path.abspath(__file__))
 print(BASE_DIR)
 static_path=os.path.join(BASE_DIR,'static','uploads')
 os.makedirs(static_path,exist_ok=True)
-allowed_extensions={'jpg','jpeg','png','webp','gif'}
+allowed_extensions={'jpg','jpeg','png','webg','gif'}
 mydb=connection.MySQLConnection(user='root',host='localhost',db='ecom037',password='admin@123')
 app=Flask(__name__)
+app.wsgi_app=ProxyFix(
+    app.wsgi_app,x_for=1,x_proto=1,x_host=1,x_prefix=1
+)
 app.secret_key='Code@123'
 CORS(app,supports_credentials=True,origins=['http://localhost:5173'])
+app.config['PREFFERED_URL_SCHEME']='HTTPS'
 app.config['SESSION_TYPE']='filesystem'
-app.config['PERMANENT_SESSION_LIFETIME']=timedelta(days=1)
-app.config["SESSION_COOKIE_HTTPONLY"]=True # prevents xss access via js
-app.config["SESSION_COOKIE_SAMESITE"]="LAX" # USE "NONE" + secure=true if on different domains/HTTPS
-app.config['SESSION_COOKIE_SECURE']=False   # set to true in products(HTTPS)
-app.config['UPLOAD_FLODER']=static_path
+app.config["PERMANENT_SESSION_LIFETIME"]=timedelta(days=1)
+app.config["SESSION_COOKIE_HTTPONLY"]=True        #prevents XSS access via JS
+app.config["SESSION_COOKIE_SAMESITE"]="NONE"       #Use "None" + SeCURE=True if on different domains/HTTPS
+app.config["SESSION_COOKIE_SECURE"]=True        #Set to True in production(HTTPS)
+app.config['UPLOAD_FOLDER']=static_path
 Session(app)
 bcrypt=Bcrypt(app)
 @app.route('/',methods=['GET'])
@@ -89,7 +94,6 @@ def admincreate():
     finally:
         if cursor:
             cursor.close()
-
 @app.route('/admin/otpverify',methods=['POST'])
 def admin_otpverify():
     cursor=None
@@ -124,7 +128,6 @@ def admin_otpverify():
     finally:
         if cursor:
             cursor.close()
-
 @app.route('/admin/login',methods=['POST'])
 def adminlogin():
     cursor=None
@@ -202,7 +205,7 @@ def additem():
         sec_file=secure_filename(item_filedata.filename)
         ext=os.path.splitext(sec_file)
         new_filename=genotp()+ext[1] #"G6nE5g.png"
-        image_path=os.path.join(app.config['UPLOAD_FLODER'],new_filename)
+        image_path=os.path.join(app.config['UPLOAD_FOLDER'],new_filename)
         item_filedata.save(image_path)
         mydb.ping(reconnect=True)
         cursor=mydb.cursor(buffered=True)
@@ -219,7 +222,7 @@ def additem():
         return jsonify({"status":"failed","message":f"{str(e)}"}),500
     finally:
         if cursor:
-            cursor.close()
+            cursor.close()    
 @app.route('/admin/items',methods=['GET'])
 def adminitems():
     if not session.get('adminid'):
@@ -252,7 +255,6 @@ def adminitems():
     finally:
         if cursor:
             cursor.close()
-
 @app.route('/admin/items/<itemid>',methods=['GET'])
 def itemview(itemid):
     if not session.get('adminid'):
@@ -283,8 +285,7 @@ def itemview(itemid):
         return jsonify({"status":"failed","message":f"{str(e)}"}),500
     finally:
         if cursor:
-            cursor.close()
-
+            cursor.close()     
 @app.route('/admin/delete/<itemid>',methods=['DELETE'])
 def itemdelete(itemid):
     if not session.get('adminid'):
@@ -300,7 +301,7 @@ def itemdelete(itemid):
         if not item_data:
             return jsonify({"status":"failed","message":"No item found"}),400
         item_imgname=item_data[7]
-        old_image_path=os.path.join(app.config['UPLOAD_FLODER'],item_imgname)
+        old_image_path=os.path.join(app.config['UPLOAD_FOLDER'],item_imgname)
         print(old_image_path)
         cursor.execute('delete from items where added_by=uuid_to_bin(%s) and itemid=uuid_to_bin(%s)',[session.get('adminid'),itemid])
         mydb.commit()
@@ -312,8 +313,7 @@ def itemdelete(itemid):
         return jsonify({"status":"failed","message":f"Could not delete item {str(e)} "}),500
     finally:
         if cursor:
-            cursor.close()
-
+            cursor.close()   
 @app.route('/admin/update/<itemid>',methods=['PUT'])
 def itemupdate(itemid):
     if not session.get('adminid'):
@@ -357,9 +357,9 @@ def itemupdate(itemid):
             sec_file=secure_filename(filename)
             ext=os.path.splitext(sec_file)
             filename=genotp()+ext[1] #"G6nE5g.png"
-            new_image_path=os.path.join(app.config['UPLOAD_FLODER'],filename)
+            new_image_path=os.path.join(app.config['UPLOAD_FOLDER'],filename)
             updated_filedata.save(new_image_path)
-            old_image_path=os.path.join(app.config['UPLOAD_FLODER'],old_image)
+            old_image_path=os.path.join(app.config['UPLOAD_FOLDER'],old_image)
         cursor.execute("update items set itemname=%s,item_description=%s,item_about=%s,item_price=%s,item_stock=%s,item_imagename=%s,item_category=%s where added_by=uuid_to_bin(%s) and itemid=uuid_to_bin(%s)",[updated_itemname,updated_itemdesc,updated_itemabout,updated_itemprice,updated_itemquantity,filename,updated_category,session.get('adminid'),itemid])
         mydb.commit()
         if old_image_path and os.path.exists(new_image_path):
@@ -370,8 +370,7 @@ def itemupdate(itemid):
         return jsonify({"status":"failed","message":f"Could not update item {str(e)} "}),500
     finally:
         if cursor:
-            cursor.close()
-
+            cursor.close() 
 @app.route('/user/create',methods=['POST'])
 def usercreate():
     cursor=None
@@ -397,10 +396,12 @@ def usercreate():
         useraddress=data.get('useraddress')
         if not useraddress:
             return jsonify({"status":"failed","message":"address required"})
+        userphone=data.get('userphone')
+        usergender=data.get('usergender')
         server_otp=genotp()
         otp_expiry_time=datetime.now()+timedelta(minutes=5)
-        subject='user registration otp'
-        body=f'use the given otp{server_otp}'
+        subject='User registration otp'
+        body=f'Use the given otp {server_otp}'
         send_mail(to=useremail,subject=subject,body=body)
         mydb.ping(reconnect=True) #automatically restart mysql connection
         cursor=mydb.cursor()
@@ -414,7 +415,7 @@ def usercreate():
             if user_storeddata[1]=='inactive' and user_storeddata[2]> datetime.now():
                 return jsonify({"status":"success","message":"Pls verify otp"})
         else:
-            cursor.execute('insert into userdata(userid,username,useremail,userpassword,useraddress,otp,otp_expiry_time,account_status) values(uuid_to_bin(uuid()),%s,%s,%s,%s,%s,%s,%s)',[username,useremail,hash_password,useraddress,server_otp,otp_expiry_time,'inactive'])
+            cursor.execute('insert into userdata(userid,username,useremail,userpassword,useraddress,otp,otp_expiry_time,account_status,userphone,usergender) values(uuid_to_bin(uuid()),%s,%s,%s,%s,%s,%s,%s,%s,%s)',[username,useremail,hash_password,useraddress,server_otp,otp_expiry_time,'inactive',userphone,usergender])
         mydb.commit()
         return jsonify({"status":"success","useremail":useremail,"message":f"Otp has been sent to given mail"}),200
     except Exception as e:
@@ -492,8 +493,7 @@ def userlogin():
         return jsonify({"status":"failed","message":"Login verification failed"}),500
     finally:
         if cursor:
-            cursor.close()
-
+            cursor.close() 
 @app.route('/products',methods=['GET'])
 def products():
     cursor=None
@@ -522,8 +522,7 @@ def products():
         return jsonify({"status":"failed","message":f"{str(e)}"}),500
     finally:
         if cursor:
-            cursor.close()
-
+            cursor.close()      
 @app.route('/user/cart',methods=['POST'])
 def addcart():
     if not session.get('userid'):
@@ -569,7 +568,6 @@ def addcart():
     finally:
         if cursor:
             cursor.close()
-
 @app.route('/user/cart/view',methods=['GET'])
 def viewcart():
     if not session.get('userid'):
@@ -614,8 +612,7 @@ def viewcart():
         return jsonify({"status":"failed","message":f"{str(e)}"}),500
     finally:
         if cursor:
-            cursor.close()  
-
+            cursor.close()          
 @app.route('/user/cart/update',methods=['PUT'])
 def cartupdate():
     if not session.get('userid'):
@@ -654,7 +651,7 @@ def cartupdate():
         return jsonify({"status":"failed","message":f"{str(e)}"}),500
     finally:
         if cursor:
-            cursor.close()
+            cursor.close()    
 @app.route('/user/cart/remove/<itemid>',methods=['DELETE'])
 def cartremove(itemid):
     if not session.get('userid'):
@@ -746,7 +743,7 @@ def payment():
         return jsonify({
             "status":"success","order":{"order_id":order['id'],"amount":order['amount'],"currency":order['currency']},
             "cart_items":items_data,
-            "summary":{"delivery":delivery,"tax":tax,"grand_total":grand_total,"subtotal":sub_total},'razorpay_key':'rzp_test_U5V0xvSdGjYHFx'
+            "summary":{"delivery":delivery,"tax":tax,"grand_total":grand_total,"subtotal":sub_total},'razorpay_key':'rzp_test_U576tXlmdvMcg8'
         })
     except Exception as e:
         mydb.rollback()
@@ -754,8 +751,7 @@ def payment():
         return jsonify({"status":"failed","message":f"{str(e)}"}),500
     finally:
         if cursor:
-            cursor.close()
-
+            cursor.close()  
 @app.route('/payment/verify',methods=['POST'])
 def paymentverify():
     cursor=None
@@ -854,11 +850,10 @@ def paymentverify():
         if cursor:
             cursor.close()
 
-@app.route('/user/logout',methods=['GET'])
+@app.route('/user/logout',methods=['GET'])      
 def userlogout():
-    session.clear()
-    return jsonify({"status":"success","message":"user logout successfull"})
-
+    session.clear()                     
+    return jsonify({"status":"success","message":"user logout successfull"})   
 @app.route('/user/orders',methods=['GET'])
 def myorders():
     if not session.get('userid'):
@@ -887,7 +882,6 @@ def myorders():
     finally:
         if cursor:
             cursor.close()
-
 @app.route('/user/ord_details/<orderid>',methods=['GET'])
 def order_details(orderid):
     if not session.get('userid'):
@@ -928,9 +922,7 @@ def order_details(orderid):
         return jsonify({"status":"failed","message":"could not fetch orders"}),500
     finally:
         if cursor:
-            cursor.close()
-
-
+            cursor.close()  
 @app.route(
     '/user/invoice/<int:ord_id>',
     methods=['GET']
@@ -1230,8 +1222,7 @@ def get_invoice(ord_id):
     finally:
 
         if cursor:
-            cursor.close()
-                                                                                                
+            cursor.close()   
 @app.route('/user/forgotpassword',methods=['POST'])
 def forgotpassword():
     cursor=None
@@ -1248,7 +1239,11 @@ def forgotpassword():
         if count_email[0]==1:
             #resetlink
             subject ='Reset link for User forgot password'
-            body=f"use the link to reset password : {url_for('newpassword',token=endata(forgot_email),_external=True)}"
+            token = endata(forgot_email)
+            reset_link = f"http://localhost:5173/new-password?token={token}"
+            body = f"""
+            Click the below link to reset your password:
+            {reset_link}"""
             send_mail(to=forgot_email,subject=subject,body=body)
             return jsonify({"status":"success","message":"Password reset link sent successfully!"}),200
         elif count_email[0]==0:
@@ -1257,78 +1252,147 @@ def forgotpassword():
         print('Forgot password error',str(e))
         return jsonify({"status":"failed","message":"error in forgotpassword"}),500
 
+@app.route('/admin/forgotpassword', methods=['POST'])
+def adminforgotpassword():
+    cursor = None
 
-@app.route('/newpassword/<token>', methods=['GET', 'POST'])
-def newpassword(token):
+    try:
+        forgot_email = request.get_json()['email']
 
-    if request.method == 'GET':
-        return redirect(
-            f"http://localhost:5173/new-password?token={token}"
+        if not forgot_email:
+            return jsonify({
+                "status": "failed",
+                "message": "email required"
+            }), 400
+
+        mydb.ping(reconnect=True)
+        cursor = mydb.cursor(buffered=True)
+
+        cursor.execute(
+            'select count(*) from admindata where admin_useremail=%s',
+            [forgot_email]
         )
 
-    if request.method == 'POST':
+        count_email = cursor.fetchone()  # (1,) or (0,)
+
+        if not count_email:
+            return jsonify({
+                "status": "failed",
+                "message": "email not verified"
+            }), 404
+
+        if count_email[0] == 1:
+
+            # reset link
+            subject = 'Reset link for Admin forgot password'
+
+            token = endata(forgot_email)
+            reset_link = f"http://localhost:5173/new-password?token={token}"
+            body = f"""
+            Click the below link to reset your admin password:
+            {reset_link}"""
+            send_mail(
+                to=forgot_email,
+                subject=subject,
+                body=body
+            )
+
+            return jsonify({
+                "status": "success",
+                "message": "Password reset link sent successfully!"
+            }), 200
+
+        elif count_email[0] == 0:
+            return jsonify({
+                "status": "failed",
+                "message": "Admin not registered"
+            }), 404
+
+    except Exception as e:
+        print('Admin Forgot password error', str(e))
+
+        return jsonify({
+            "status": "failed",
+            "message": "error in admin forgotpassword"
+        }), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+@app.route('/newpassword/<token>', methods=['POST'])
+def newpassword(token):
+    cursor = None
+
+    try:
+        forgot_email = dndata(token)
 
         data = request.get_json()
+        new_password = data.get('newpassword')
 
-        new_password = data.get('new_password')
-        confirm_password = data.get('confirm_password')
+        if not new_password:
+            return jsonify({
+                "status": "failed",
+                "message": "New password required"
+            }), 400
 
-        if not new_password or not confirm_password:
-            return {
-                "status": "error",
-                "message": "Please enter both passwords"
-            }, 400
+        mydb.ping(reconnect=True)
+        cursor = mydb.cursor(buffered=True)
 
-        if new_password != confirm_password:
-            return {
-                "status": "error",
-                "message": "Passwords do not match"
-            }, 400
-        try:
-            email = dndata(token)
+        # Check admin email
+        cursor.execute(
+            'select count(*) from admindata where admin_useremail=%s',
+            [forgot_email]
+        )
+        admin_count = cursor.fetchone()[0]
 
-            cursor = mydb.cursor(buffered=True)
+        # Check user email
+        cursor.execute(
+            'select count(*) from userdata where useremail=%s',
+            [forgot_email]
+        )
+        user_count = cursor.fetchone()[0]
 
+        hashed_password = bcrypt.generate_password_hash(
+            new_password
+        ).decode('utf-8')
+
+        if admin_count == 1:
             cursor.execute(
-                "SELECT COUNT(*) FROM userdata WHERE useremail=%s",
-                [email]
+                'update admindata set admin_userpassword=%s where admin_useremail=%s',
+                [hashed_password, forgot_email]
             )
 
-            result = cursor.fetchone()
-            print(result[0])
-            if result[0] != 1:
-                return {
-                    "status": "error",
-                    "message": "Invalid email"
-                }, 404
-
-            # Hash password before storing it
-            hashed_password = bcrypt.generate_password_hash(new_password).decode('utf-8')
-
+        elif user_count == 1:
             cursor.execute(
-                "UPDATE userdata SET userpassword=%s WHERE useremail=%s",
-                [hashed_password, email]
+                'update userdata set userpassword=%s where useremail=%s',
+                [hashed_password, forgot_email]
             )
 
-            mydb.commit()
+        else:
+            return jsonify({
+                "status": "failed",
+                "message": "Invalid email"
+            }), 404
 
-            return {
-                "status": "success",
-                "message": "Password changed successfully"
-            }, 200
+        mydb.commit()
 
-        except Exception as e:
-            print(str(e))
-            mydb.rollback()
+        return jsonify({
+            "status": "success",
+            "message": "Password reset successfully"
+        }), 200
 
-            return {
-                "status": "error",
-                "message": "Invalid or expired reset link"
-            }, 400
+    except Exception as e:
+        mydb.rollback()
+        print("New password error:", str(e))
 
+        return jsonify({
+            "status": "failed",
+            "message": "Error in newpassword"
+        }), 500
 
-
-
+    finally:
+        if cursor:
+            cursor.close()                
 
 if __name__=="__main__":
     app.run()
